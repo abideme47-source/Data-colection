@@ -103,8 +103,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   <div class="card stat" style="grid-column:1 / -1"><span>Money from researcher</span><b id="s_recv"></b></div>
   <div class="card stat"><span>Assumed expenses</span><b id="s_assumed"></b></div>
   <div class="card stat"><span>Real expenditure</span><b id="s_used"></b></div>
-  <div class="card stat" id="leftBox"><span>Left</span><b id="s_left"></b></div>
-  <div class="card stat pos"><span>Saved</span><b id="s_saved"></b></div>
+  <div class="card stat" id="assumedLeftBox"><span>Assumed left</span><b id="s_assumed_left"></b></div>
+  <div class="card stat" id="leftBox"><span>Real left money</span><b id="s_left"></b></div>
 </div>
 <div class="card stat pos"><span>My total</span><b id="s_total"></b></div>
 
@@ -208,7 +208,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     var used=days*r.people*r.cost;
     var assumed=days*r.people*(200+200);
     var saved=days*r.people*(r.sent-r.cost);
-    return {days:days,rev:rev,my:my,partPay:partPay,recv:recv,used:used,assumed:assumed,left:recv-used,saved:saved,total:my+saved};
+    return {days:days,rev:rev,my:my,partPay:partPay,recv:recv,used:used,assumed:assumed,assumedLeft:recv-assumed,left:recv-used,saved:saved,total:my+saved};
   }
 
   function td(text,cls){var t=document.createElement("td");t.textContent=text;if(cls)t.className=cls;return t;}
@@ -223,10 +223,11 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     $("s_recv").textContent=fmt(c.recv);
     $("s_assumed").textContent=fmt(c.assumed);
     $("s_used").textContent=fmt(c.used);
+    $("s_assumed_left").textContent=fmt(c.assumedLeft);
+    $("assumedLeftBox").className="card stat"+(c.assumedLeft<0?" neg":"");
     $("s_left").textContent=fmt(c.left);
     $("leftBox").className="card stat"+(c.left<0?" neg":"");
-    $("s_saved").textContent=fmt(c.saved);
-    $("s_total").textContent=fmt(c.total);
+    $("s_total").textContent=fmt(c.total)+" ("+fmt(c.saved)+" from transport leftovers)";
 
     var grand={mine:0,part:0};
     S.days.forEach(function(d){var t=dayTotals(d);grand.mine+=t.mine;grand.part+=t.part;});
