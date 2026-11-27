@@ -26,6 +26,8 @@ h1 button{background:none;border:0;color:var(--mute);font-size:18px;cursor:point
 #sync.ok .dot{background:var(--acc)}
 #sync.err .dot{background:var(--bad)}
 #sync.syncing .dot{background:#d9a441}
+.banner{background:#fdecea;color:var(--bad);border:1px solid #f3c4bf;border-radius:10px;padding:8px 10px;font-size:12px;margin-bottom:10px;text-align:center}
+input:disabled,button:disabled{opacity:.45;cursor:not-allowed}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 label{display:block;font-size:11px;color:var(--mute);margin-bottom:3px;text-transform:uppercase;letter-spacing:.04em}
@@ -42,11 +44,15 @@ td.n,th.n{text-align:right}
 td button{background:none;border:0;color:var(--mute);cursor:pointer;font-size:15px}
 .scroll{overflow-x:auto}
 details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6px}
+.undo{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#222;color:#fff;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);font-size:13px;z-index:50;max-width:92%}
+.undo button{background:none;border:0;color:#6cc6ff;font-weight:700;font:inherit;cursor:pointer}
 </style>
 </head>
 <body>
 <main>
 <h1>Data Money <span class="right"><span id="sync"><span class="dot"></span><span id="syncText">local</span></span><button id="gear" title="Rates">⚙</button></span></h1>
+
+<div id="netBanner" class="banner" hidden>Offline — you can only view. Reconnect to add or edit.</div>
 
 <div class="card" id="rates" hidden>
   <div class="grid">
@@ -104,6 +110,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
 </div>
 </main>
 
+<div id="undo" class="undo" hidden><span id="undoText"></span><button id="undoBtn">Undo</button></div>
+
 <script>
 (function(){
   var KEY="datamoney.v1";
@@ -114,6 +122,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   var deviceId=loadId();
   var saveTimer=null;
   var suppress=false;
+  var lastDeleted=null;
+  var undoTimer=null;
 
   function loadId(){
     try{var id=localStorage.getItem(IDKEY);if(id)return id;
@@ -129,7 +139,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     return JSON.parse(JSON.stringify(def));
   }
   function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
-  function save(){saveLocal();scheduleSync();}
+  function online(){return navigator.onLine;}
+  function save(){ if(!online()){updateNetUI();return;} saveLocal();scheduleSync(); }
   function scheduleSync(){
     if(suppress)return;
     clearTimeout(saveTimer);
@@ -144,6 +155,17 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   function setSync(cls,text){
     var el=$("sync");if(!el)return;
     el.className=cls;$("syncText").textContent=text;
+    updateNetUI();
+  }
+
+  function updateNetUI(){
+    var on=online();
+    var banner=$("netBanner"); if(banner) banner.hidden=on;
+    ["saveDay","addFund","f_amt","d_mine","d_part","d_date","r_total","r_partner","r_cost","r_sent","r_people","backupBtn"].forEach(function(id){
+      var el=$(id); if(el) el.disabled=!on;
+    });
+    var btns=document.querySelectorAll("td button");
+    for(var i=0;i<btns.length;i++){btns[i].disabled=!on;}
   }
 
   function calc(){
@@ -181,7 +203,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
       tr.appendChild(td(d.date));
       tr.appendChild(td(d.mine,"n"));
       tr.appendChild(td(d.part,"n"));
-      tr.appendChild(delBtn(function(){S.days=S.days.filter(function(x){return x!==d;});save();render();}));
+      tr.appendChild(delBtn(function(){removeDay(d);}));
       tb.appendChild(tr);
     });
     var fb=$("funds");fb.textContent="";
@@ -189,10 +211,41 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
       var tr=document.createElement("tr");
       tr.appendChild(td(f.date));
       tr.appendChild(td(fmt(f.amt),"n"));
-      tr.appendChild(delBtn(function(){S.funds=S.funds.filter(function(x){return x!==f;});save();render();}));
+      tr.appendChild(delBtn(function(){removeFund(f);}));
       fb.appendChild(tr);
     });
+    updateNetUI();
   }
+
+  function removeDay(d){
+    if(!online())return;
+    lastDeleted={type:"day",item:d};
+    S.days=S.days.filter(function(x){return x!==d;});
+    save();render();showUndo("Day "+d.date+" deleted");
+  }
+  function removeFund(f){
+    if(!online())return;
+    lastDeleted={type:"fund",item:f};
+    S.funds=S.funds.filter(function(x){return x!==f;});
+    save();render();showUndo("Received "+fmt(f.amt)+" deleted");
+  }
+  function showUndo(text){
+    $("undoText").textContent=text;
+    $("undo").hidden=false;
+    clearTimeout(undoTimer);
+    undoTimer=setTimeout(hideUndo,6000);
+  }
+  function hideUndo(){$("undo").hidden=true;lastDeleted=null;clearTimeout(undoTimer);}
+  $("undoBtn").onclick=function(){
+    if(!lastDeleted){hideUndo();return;}
+    if(!online()){hideUndo();return;}
+    if(lastDeleted.type==="day"){
+      if(!S.days.some(function(x){return x.date===lastDeleted.item.date;})) S.days.push(lastDeleted.item);
+    }else{
+      S.funds.push(lastDeleted.item);
+    }
+    save();render();hideUndo();
+  };
 
   function fillRates(){
     var r=S.rates;
@@ -200,12 +253,13 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     $("r_cost").value=r.cost;$("r_sent").value=r.sent;$("r_people").value=r.people;
   }
   [["r_total","total"],["r_partner","partner"],["r_cost","cost"],["r_sent","sent"],["r_people","people"]].forEach(function(p){
-    $(p[0]).addEventListener("input",function(){S.rates[p[1]]=num(this.value);save();render();});
+    $(p[0]).addEventListener("input",function(){if(!online())return;S.rates[p[1]]=num(this.value);save();render();});
   });
 
   $("gear").onclick=function(){var r=$("rates");r.hidden=!r.hidden;};
 
   $("saveDay").onclick=function(){
+    if(!online())return;
     var date=$("d_date").value||today();
     var mine=Math.max(0,Math.floor(num($("d_mine").value)));
     var part=Math.max(0,Math.floor(num($("d_part").value)));
@@ -216,6 +270,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   };
 
   $("addFund").onclick=function(){
+    if(!online())return;
     var a=num($("f_amt").value);
     if(a<=0)return;
     S.funds.push({date:today(),amt:a});
@@ -230,6 +285,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   };
 
   function pushCloud(){
+    if(!online()){setSync("err","offline");return;}
     fetch(API,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id:deviceId,data:S})})
       .then(function(r){if(!r.ok)throw new Error("http "+r.status);setSync("ok","synced");})
@@ -237,6 +293,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   }
 
   function pullCloud(){
+    if(!online()){setSync("err","offline");return;}
     fetch(API+"?id="+encodeURIComponent(deviceId),{cache:"no-store"})
       .then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.json();})
       .then(function(o){
@@ -252,10 +309,12 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
 
   if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){});}
 
+  window.addEventListener("online",function(){pullCloud();});
+  window.addEventListener("offline",function(){setSync("err","offline");});
+
   $("d_date").value=today();
   fillRates();render();
-  if(location.protocol!=="file:"){pullCloud();}else{setSync("","local");}
-  window.addEventListener("online",pullCloud);
+  if(location.protocol!=="file:"&&online()){pullCloud();}else{setSync("err",online()?"local":"offline");}
 })();
 </script>
 </body>

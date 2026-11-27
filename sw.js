@@ -1,4 +1,4 @@
-const CACHE = "data-money-v1";
+const CACHE = "data-money-v2";
 const ASSETS = [
   "/",
   "/index.html",
