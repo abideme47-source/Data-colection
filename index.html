@@ -100,8 +100,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   <div class="card stat"><span>Total days worked</span><b id="s_days"></b></div>
   <div class="card stat"><span>My share</span><b id="s_my"></b></div>
   <div class="card stat"><span>Partner's share</span><b id="s_part"></b></div>
-  <div class="card stat"><span>Money from researcher</span><b id="s_recv"></b></div>
-  <div class="card stat"><span>Used</span><b id="s_used"></b></div>
+  <div class="card stat" style="grid-column:1 / -1"><span>Money from researcher</span><b id="s_recv"></b></div>
+  <div class="card stat"><span>Assumed expenses</span><b id="s_assumed"></b></div>
+  <div class="card stat"><span>Real expenditure</span><b id="s_used"></b></div>
   <div class="card stat" id="leftBox"><span>Left</span><b id="s_left"></b></div>
   <div class="card stat pos"><span>Saved</span><b id="s_saved"></b></div>
 </div>
@@ -205,8 +206,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     var my=M*r.total+P*(r.total-r.partner);
     var recv=S.funds.reduce(function(a,f){return a+f.amt;},0);
     var used=days*r.people*r.cost;
+    var assumed=days*r.people*(200+200);
     var saved=days*r.people*(r.sent-r.cost);
-    return {days:days,rev:rev,my:my,partPay:partPay,recv:recv,used:used,left:recv-used,saved:saved,total:my+saved};
+    return {days:days,rev:rev,my:my,partPay:partPay,recv:recv,used:used,assumed:assumed,left:recv-used,saved:saved,total:my+saved};
   }
 
   function td(text,cls){var t=document.createElement("td");t.textContent=text;if(cls)t.className=cls;return t;}
@@ -219,6 +221,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     $("s_part").textContent=fmt(c.partPay);
     $("s_days").textContent=c.days;
     $("s_recv").textContent=fmt(c.recv);
+    $("s_assumed").textContent=fmt(c.assumed);
     $("s_used").textContent=fmt(c.used);
     $("s_left").textContent=fmt(c.left);
     $("leftBox").className="card stat"+(c.left<0?" neg":"");
