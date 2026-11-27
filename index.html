@@ -377,7 +377,6 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     var date=$("d_date").value||today();
     var mine=Math.max(0,Math.floor(num($("d_mine").value)));
     var part=Math.max(0,Math.floor(num($("d_part").value)));
-    if(mine===0&&part===0)return;
     var day=S.days.filter(function(d){return d.date===date;})[0];
     if(!day){day={date:date,entries:[]};S.days.push(day);}
     day.entries.push({mine:mine,part:part,ts:Date.now()});
