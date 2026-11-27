@@ -70,7 +70,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   <div class="grid">
     <div><label>Per data</label><input id="r_total" type="number" inputmode="decimal"></div>
     <div><label>Partner gets</label><input id="r_partner" type="number" inputmode="decimal"></div>
-    <div><label>Cost / person / day</label><input id="r_cost" type="number" inputmode="decimal"></div>
+    <div><label>Lunch / person / day</label><input id="r_lunch" type="number" inputmode="decimal"></div>
+    <div><label>Transport / person / day</label><input id="r_transport" type="number" inputmode="decimal"></div>
     <div><label>Sent / person / day</label><input id="r_sent" type="number" inputmode="decimal"></div>
     <div><label>People</label><input id="r_people" type="number" inputmode="numeric"></div>
   </div>
@@ -130,7 +131,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   var KEY="datamoney.v1";
   var IDKEY="datamoney.id";
   var API="/api/data";
-  var def={rates:{total:100,partner:50,cost:340,sent:400,people:2},days:[],funds:[]};
+  var def={rates:{total:100,partner:50,lunch:140,transport:200,sent:400,people:2},days:[],funds:[]};
   var S=load();
   var deviceId=loadId();
   var saveTimer=null;
@@ -161,6 +162,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     }catch(e){}
     if(!o)o={};
     var out={rates:Object.assign({},def.rates,o.rates||{}),days:o.days||[],funds:o.funds||[]};
+    if(o.rates&&o.rates.cost!==undefined&&(o.rates.lunch===undefined&&o.rates.transport===undefined)){
+      out.rates.lunch=0;out.rates.transport=o.rates.cost;
+    }
+    delete out.rates.cost;
     S=out;normalize();
     return out;
   }
@@ -190,7 +195,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   function updateNetUI(){
     var on=online();
     var banner=$("netBanner"); if(banner) banner.hidden=on;
-    ["saveDay","addFund","f_amt","d_mine","d_part","d_date","r_total","r_partner","r_cost","r_sent","r_people","backupBtn"].forEach(function(id){
+    ["saveDay","addFund","f_amt","d_mine","d_part","d_date","r_total","r_partner","r_lunch","r_transport","r_sent","r_people","backupBtn"].forEach(function(id){
       var el=$(id); if(el) el.disabled=!on;
     });
     var btns=document.querySelectorAll("td button, .entry button");
@@ -198,16 +203,20 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   }
 
   function calc(){
-    var r=S.rates,M=0,P=0;
-    S.days.forEach(function(d){var t=dayTotals(d);M+=t.mine;P+=t.part;});
+    var cur=S.rates,rev=0,my=0,partPay=0,used=0,assumed=0,saved=0;
+    S.days.forEach(function(d){
+      var rt=d.rates||cur;
+      var t=dayTotals(d);
+      var cost=(rt.lunch||0)+(rt.transport||0);
+      rev+=(t.mine+t.part)*rt.total;
+      partPay+=t.part*rt.partner;
+      my+=t.mine*rt.total+t.part*(rt.total-rt.partner);
+      used+=rt.people*cost;
+      assumed+=rt.people*(200+200);
+      saved+=rt.people*(rt.sent-cost);
+    });
     var days=S.days.length;
-    var rev=(M+P)*r.total;
-    var partPay=P*r.partner;
-    var my=M*r.total+P*(r.total-r.partner);
     var recv=S.funds.reduce(function(a,f){return a+f.amt;},0);
-    var used=days*r.people*r.cost;
-    var assumed=days*r.people*(200+200);
-    var saved=days*r.people*(r.sent-r.cost);
     return {days:days,rev:rev,my:my,partPay:partPay,recv:recv,used:used,assumed:assumed,assumedLeft:recv-assumed,left:recv-used,saved:saved,total:my+saved};
   }
 
@@ -357,7 +366,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
       if(!S.days.some(function(x){return x.date===L.item.date;})) S.days.splice(Math.max(0,L.idx),0,L.item);
     }else if(L.type==="entry"){
       var day=S.days.filter(function(x){return x.date===L.date;})[0];
-      if(!day){day={date:L.date,entries:[]};S.days.push(day);}
+      if(!day){day={date:L.date,entries:[],rates:{total:S.rates.total,partner:S.rates.partner,lunch:S.rates.lunch,transport:S.rates.transport,sent:S.rates.sent,people:S.rates.people}};S.days.push(day);}
       day.entries.splice(Math.max(0,L.idx),0,L.item);
     }else if(L.type==="fund"){
       S.funds.push(L.item);
@@ -368,9 +377,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   function fillRates(){
     var r=S.rates;
     $("r_total").value=r.total;$("r_partner").value=r.partner;
-    $("r_cost").value=r.cost;$("r_sent").value=r.sent;$("r_people").value=r.people;
+    $("r_lunch").value=r.lunch;$("r_transport").value=r.transport;$("r_sent").value=r.sent;$("r_people").value=r.people;
   }
-  [["r_total","total"],["r_partner","partner"],["r_cost","cost"],["r_sent","sent"],["r_people","people"]].forEach(function(p){
+  [["r_total","total"],["r_partner","partner"],["r_lunch","lunch"],["r_transport","transport"],["r_sent","sent"],["r_people","people"]].forEach(function(p){
     $(p[0]).addEventListener("input",function(){if(!online())return;S.rates[p[1]]=num(this.value);save();render();});
   });
 
@@ -382,7 +391,10 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     var mine=Math.max(0,Math.floor(num($("d_mine").value)));
     var part=Math.max(0,Math.floor(num($("d_part").value)));
     var day=S.days.filter(function(d){return d.date===date;})[0];
-    if(!day){day={date:date,entries:[]};S.days.push(day);}
+    if(!day){
+      day={date:date,entries:[],rates:{total:S.rates.total,partner:S.rates.partner,lunch:S.rates.lunch,transport:S.rates.transport,sent:S.rates.sent,people:S.rates.people}};
+      S.days.push(day);
+    }
     day.entries.push({mine:mine,part:part,ts:Date.now()});
     expanded[date]=true;
     save();render();
