@@ -1,0 +1,9 @@
+{
+  "name": "data-money",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Data Money tracker PWA with Neon cloud storage",
+  "dependencies": {
+    "@neondatabase/serverless": "0.10.4"
+  }
+}
