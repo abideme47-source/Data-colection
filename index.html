@@ -41,7 +41,19 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 td,th{padding:5px 2px;border-bottom:1px solid var(--line);text-align:left;font-weight:400}
 th{color:var(--mute);font-size:11px;text-transform:uppercase}
 td.n,th.n{text-align:right}
-td button{background:none;border:0;color:var(--mute);cursor:pointer;font-size:15px}
+td button{background:none;border:0;color:var(--mute);cursor:pointer;font-size:15px;padding:0 4px}
+.caret{cursor:pointer;color:var(--mute);font-size:11px;margin-left:6px;user-select:none}
+.daydate{cursor:pointer}
+tr.total td{font-weight:700;border-bottom:2px solid var(--line)}
+tr.total td.n{font-variant-numeric:tabular-nums}
+.entries{background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:6px 8px;margin:4px 0}
+.entry{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px solid var(--line)}
+.entry:last-child{border-bottom:0}
+.entry .t{color:var(--mute);width:42px;flex:none}
+.entry .v{flex:1}
+.entry .v b{font-variant-numeric:tabular-nums}
+.entry input{width:64px;padding:3px 5px;font-size:12px}
+.entry .acts{display:flex;gap:2px;flex:none}
 .scroll{overflow-x:auto}
 details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6px}
 .undo{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#222;color:#fff;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:14px;box-shadow:0 6px 20px rgba(0,0,0,.3);font-size:13px;z-index:50;max-width:92%}
@@ -76,7 +88,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
 </div>
 
 <div class="card">
-  <label>Money received</label>
+  <label>Money from researcher</label>
   <div class="grid" style="grid-template-columns:1fr auto">
     <input id="f_amt" type="number" inputmode="decimal" placeholder="0">
     <button class="main" id="addFund" style="margin:0;width:auto;padding:0 16px">Add</button>
@@ -84,11 +96,11 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
 </div>
 
 <div class="grid" style="margin-bottom:10px">
-  <div class="card stat"><span>Revenue</span><b id="s_rev"></b></div>
+  <div class="card stat"><span>Total money</span><b id="s_rev"></b></div>
+  <div class="card stat"><span>Total days worked</span><b id="s_days"></b></div>
   <div class="card stat"><span>My share</span><b id="s_my"></b></div>
-  <div class="card stat"><span>Partner</span><b id="s_part"></b></div>
-  <div class="card stat"><span>Days</span><b id="s_days"></b></div>
-  <div class="card stat"><span>Received</span><b id="s_recv"></b></div>
+  <div class="card stat"><span>Partner's share</span><b id="s_part"></b></div>
+  <div class="card stat"><span>Money from researcher</span><b id="s_recv"></b></div>
   <div class="card stat"><span>Used</span><b id="s_used"></b></div>
   <div class="card stat" id="leftBox"><span>Left</span><b id="s_left"></b></div>
   <div class="card stat pos"><span>Saved</span><b id="s_saved"></b></div>
@@ -104,7 +116,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
 
 <div class="card scroll">
   <details>
-    <summary>Received list</summary>
+    <summary>Money from researcher list</summary>
     <table><tbody id="funds"></tbody></table>
   </details>
 </div>
@@ -124,19 +136,32 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   var suppress=false;
   var lastDeleted=null;
   var undoTimer=null;
+  var expanded={};
+  var editingKey=null;
 
   function loadId(){
     try{var id=localStorage.getItem(IDKEY);if(id)return id;
       id=(crypto.randomUUID&&crypto.randomUUID())||("dev-"+Date.now()+"-"+Math.random().toString(16).slice(2));
       localStorage.setItem(IDKEY,id);return id;}catch(e){return "dev-"+Math.random();}
   }
+  function normalize(){
+    S.days.forEach(function(d){
+      if(!Array.isArray(d.entries)){
+        d.entries=[{mine:d.mine||0,part:d.part||0,ts:Date.now()}];
+      }
+      delete d.mine;delete d.part;
+    });
+  }
   function load(){
+    var o;
     try{
       var raw=localStorage.getItem(KEY);
-      if(raw){var o=JSON.parse(raw);
-        return {rates:Object.assign({},def.rates,o.rates||{}),days:o.days||[],funds:o.funds||[]};}
+      if(raw){o=JSON.parse(raw);}
     }catch(e){}
-    return JSON.parse(JSON.stringify(def));
+    if(!o)o={};
+    var out={rates:Object.assign({},def.rates,o.rates||{}),days:o.days||[],funds:o.funds||[]};
+    S=out;normalize();
+    return out;
   }
   function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
   function online(){return navigator.onLine;}
@@ -151,6 +176,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   function num(v){var n=parseFloat(v);return isFinite(n)?n:0;}
   function fmt(n){return Math.round(n*100)/100===Math.round(n)?Math.round(n).toLocaleString("en-US"):n.toLocaleString("en-US",{maximumFractionDigits:2});}
   function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+  function fmtDate(s){var p=s.split("-");var dt=new Date(+p[0],+p[1]-1,+p[2]);var wd=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][dt.getDay()];return wd+" "+p[2]+"/"+p[1]+"/"+p[0];}
+  function fmtTime(ts){var d=new Date(ts);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");}
+  function dayTotals(d){var m=0,p=0;d.entries.forEach(function(e){m+=e.mine;p+=e.part;});return {mine:m,part:p};}
 
   function setSync(cls,text){
     var el=$("sync");if(!el)return;
@@ -164,13 +192,13 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     ["saveDay","addFund","f_amt","d_mine","d_part","d_date","r_total","r_partner","r_cost","r_sent","r_people","backupBtn"].forEach(function(id){
       var el=$(id); if(el) el.disabled=!on;
     });
-    var btns=document.querySelectorAll("td button");
+    var btns=document.querySelectorAll("td button, .entry button");
     for(var i=0;i<btns.length;i++){btns[i].disabled=!on;}
   }
 
   function calc(){
     var r=S.rates,M=0,P=0;
-    S.days.forEach(function(d){M+=d.mine;P+=d.part;});
+    S.days.forEach(function(d){var t=dayTotals(d);M+=t.mine;P+=t.part;});
     var days=S.days.length;
     var rev=(M+P)*r.total;
     var partPay=P*r.partner;
@@ -182,7 +210,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   }
 
   function td(text,cls){var t=document.createElement("td");t.textContent=text;if(cls)t.className=cls;return t;}
-  function delBtn(fn){var t=document.createElement("td");var b=document.createElement("button");b.textContent="×";b.onclick=fn;t.appendChild(b);t.className="n";return t;}
+  function btn(ch,fn,title){var b=document.createElement("button");b.textContent=ch;if(title)b.title=title;b.onclick=fn;return b;}
 
   function render(){
     var c=calc();
@@ -197,37 +225,118 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     $("s_saved").textContent=fmt(c.saved);
     $("s_total").textContent=fmt(c.total);
 
+    var grand={mine:0,part:0};
+    S.days.forEach(function(d){var t=dayTotals(d);grand.mine+=t.mine;grand.part+=t.part;});
+
     var tb=$("days");tb.textContent="";
+
+    var trT=document.createElement("tr");trT.className="total";
+    trT.appendChild(td("Total"));
+    trT.appendChild(td(fmt(grand.mine),"n"));
+    trT.appendChild(td(fmt(grand.part),"n"));
+    var tTd=document.createElement("td");
+    tb.appendChild(trT);
+
     S.days.slice().sort(function(a,b){return a.date<b.date?1:-1;}).forEach(function(d){
+      var t=dayTotals(d);
       var tr=document.createElement("tr");
-      tr.appendChild(td(d.date));
-      tr.appendChild(td(d.mine,"n"));
-      tr.appendChild(td(d.part,"n"));
-      tr.appendChild(delBtn(function(){removeDay(d);}));
+
+      var dateTd=document.createElement("td");dateTd.className="daydate";
+      dateTd.appendChild(document.createTextNode(fmtDate(d.date)));
+      var caret=document.createElement("span");caret.className="caret";
+      caret.textContent=expanded[d.date]?"▾":"▸";
+      caret.onclick=function(){expanded[d.date]=!expanded[d.date];render();};
+      dateTd.appendChild(caret);
+      tr.appendChild(dateTd);
+
+      tr.appendChild(td(fmt(t.mine),"n"));
+      tr.appendChild(td(fmt(t.part),"n"));
+
+      var actTd=document.createElement("td");actTd.className="n";
+      actTd.appendChild(btn("✏",function(){expanded[d.date]=true;render();},"Edit entries"));
+      actTd.appendChild(btn("×",function(){removeDay(d);},"Delete day"));
+      tr.appendChild(actTd);
       tb.appendChild(tr);
+
+      if(expanded[d.date]){
+        var expTr=document.createElement("tr");
+        var expTd=document.createElement("td");expTd.colSpan=4;
+        var box=document.createElement("div");box.className="entries";
+        d.entries.slice().sort(function(a,b){return a.ts-b.ts;}).forEach(function(e){
+          box.appendChild(entryRow(d,e));
+        });
+        expTd.appendChild(box);
+        expTr.appendChild(expTd);
+        tb.appendChild(expTr);
+      }
     });
+
     var fb=$("funds");fb.textContent="";
     S.funds.slice().reverse().forEach(function(f){
       var tr=document.createElement("tr");
       tr.appendChild(td(f.date));
       tr.appendChild(td(fmt(f.amt),"n"));
-      tr.appendChild(delBtn(function(){removeFund(f);}));
+      var td0=document.createElement("td");td0.className="n";
+      td0.appendChild(btn("×",function(){removeFund(f);},"Delete"));
+      tr.appendChild(td0);
       fb.appendChild(tr);
     });
     updateNetUI();
   }
 
+  function entryRow(day,e){
+    var row=document.createElement("div");row.className="entry";
+    var key=day.date+"|"+e.ts;
+    if(editingKey===key){
+      var tm=document.createElement("span");tm.className="t";tm.textContent=fmtTime(e.ts);row.appendChild(tm);
+      var wrap=document.createElement("div");wrap.className="v";
+      var mi=document.createElement("input");mi.type="number";mi.inputMode="numeric";mi.value=e.mine;mi.id="ed_mine";
+      var pa=document.createElement("input");pa.type="number";pa.inputMode="numeric";pa.value=e.part;pa.id="ed_part";
+      wrap.appendChild(document.createTextNode("M "));wrap.appendChild(mi);
+      wrap.appendChild(document.createTextNode(" P "));wrap.appendChild(pa);
+      row.appendChild(wrap);
+      var acts=document.createElement("div");acts.className="acts";
+      acts.appendChild(btn("✓",function(){
+        if(!online())return;
+        e.mine=Math.max(0,Math.floor(num($("ed_mine").value)));
+        e.part=Math.max(0,Math.floor(num($("ed_part").value)));
+        editingKey=null;save();render();
+      },"Save"));
+      acts.appendChild(btn("✕",function(){editingKey=null;render();},"Cancel"));
+      row.appendChild(acts);
+      return row;
+    }
+    var tm=document.createElement("span");tm.className="t";tm.textContent=fmtTime(e.ts);row.appendChild(tm);
+    var v=document.createElement("div");v.className="v";
+    v.innerHTML="Mine <b>"+fmt(e.mine)+"</b> · Partner <b>"+fmt(e.part)+"</b>";
+    row.appendChild(v);
+    var acts=document.createElement("div");acts.className="acts";
+    acts.appendChild(btn("✏",function(){editingKey=key;render();},"Edit entry"));
+    acts.appendChild(btn("×",function(){removeEntry(day,e);},"Delete entry"));
+    row.appendChild(acts);
+    return row;
+  }
+
   function removeDay(d){
     if(!online())return;
-    lastDeleted={type:"day",item:d};
+    var idx=S.days.indexOf(d);
+    lastDeleted={type:"day",item:d,idx:idx};
     S.days=S.days.filter(function(x){return x!==d;});
-    save();render();showUndo("Day "+d.date+" deleted");
+    save();render();showUndo("Day "+fmtDate(d.date)+" deleted");
+  }
+  function removeEntry(day,e){
+    if(!online())return;
+    var idx=day.entries.indexOf(e);
+    lastDeleted={type:"entry",date:day.date,item:e,idx:idx};
+    day.entries=day.entries.filter(function(x){return x!==e;});
+    if(!day.entries.length){S.days=S.days.filter(function(x){return x!==day;});}
+    save();render();showUndo("Entry "+fmtTime(e.ts)+" deleted");
   }
   function removeFund(f){
     if(!online())return;
     lastDeleted={type:"fund",item:f};
     S.funds=S.funds.filter(function(x){return x!==f;});
-    save();render();showUndo("Received "+fmt(f.amt)+" deleted");
+    save();render();showUndo("Money "+fmt(f.amt)+" deleted");
   }
   function showUndo(text){
     $("undoText").textContent=text;
@@ -239,10 +348,15 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
   $("undoBtn").onclick=function(){
     if(!lastDeleted){hideUndo();return;}
     if(!online()){hideUndo();return;}
-    if(lastDeleted.type==="day"){
-      if(!S.days.some(function(x){return x.date===lastDeleted.item.date;})) S.days.push(lastDeleted.item);
-    }else{
-      S.funds.push(lastDeleted.item);
+    var L=lastDeleted;
+    if(L.type==="day"){
+      if(!S.days.some(function(x){return x.date===L.item.date;})) S.days.splice(Math.max(0,L.idx),0,L.item);
+    }else if(L.type==="entry"){
+      var day=S.days.filter(function(x){return x.date===L.date;})[0];
+      if(!day){day={date:L.date,entries:[]};S.days.push(day);}
+      day.entries.splice(Math.max(0,L.idx),0,L.item);
+    }else if(L.type==="fund"){
+      S.funds.push(L.item);
     }
     save();render();hideUndo();
   };
@@ -263,8 +377,11 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
     var date=$("d_date").value||today();
     var mine=Math.max(0,Math.floor(num($("d_mine").value)));
     var part=Math.max(0,Math.floor(num($("d_part").value)));
-    var ex=S.days.filter(function(d){return d.date===date;})[0];
-    if(ex){ex.mine=mine;ex.part=part;}else{S.days.push({date:date,mine:mine,part:part});}
+    if(mine===0&&part===0)return;
+    var day=S.days.filter(function(d){return d.date===date;})[0];
+    if(!day){day={date:date,entries:[]};S.days.push(day);}
+    day.entries.push({mine:mine,part:part,ts:Date.now()});
+    expanded[date]=true;
     save();render();
     $("d_mine").value="";$("d_part").value="";
   };
@@ -300,7 +417,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute);margin-bottom:6p
         if(o&&o.data&&o.data.days){
           var localEmpty=!S.days.length&&!S.funds.length;
           var cloud=o.data;
-          if(localEmpty){suppress=true;S={rates:Object.assign({},def.rates,cloud.rates||{}),days:cloud.days||[],funds:cloud.funds||[]};saveLocal();fillRates();render();suppress=false;}
+          if(localEmpty){suppress=true;S={rates:Object.assign({},def.rates,cloud.rates||{}),days:cloud.days||[],funds:cloud.funds||[]};normalize();saveLocal();fillRates();render();suppress=false;}
           setSync("ok","synced");
         }else{setSync("ok","synced");pushCloud();}
       })
